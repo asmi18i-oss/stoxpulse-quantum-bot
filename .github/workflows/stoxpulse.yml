@@ -1,0 +1,46 @@
+name: STOXPULSE AI Quantum Trading Engine
+
+on:
+  workflow_dispatch:          # Mobile se 1-click "Run workflow" button ke liye
+  schedule:
+    - cron: '50 3 * * 1-5'    # Mon-Fri subah 9:20 AM IST (3:50 AM UTC) par auto-run
+
+permissions:
+  contents: write             # Taaki generated reports repo mein save ho sakein
+
+jobs:
+  run-stoxpulse:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Private Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Lightweight Dependencies (Optional Safe Install)
+        run: |
+          python -m pip install --upgrade pip
+          pip install smartapi-python pyotp || true
+
+      - name: Execute STOXPULSE AI (Zero-RU Safe Mode)
+        env:
+          IBM_API_KEY: ${{ secrets.IBM_API_KEY }}
+          IBM_CRN: ${{ secrets.IBM_CRN }}
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
+          ANGEL_PASSWORD: ${{ secrets.ANGEL_PASSWORD }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
+        run: |
+          python bot.py
+
+      - name: Save Audit Reports to Private Repo
+        run: |
+          git config user.name "STOXPULSE-Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add reports/
+          git commit -m "Auto-update STOXPULSE AI Quantum Audit Report" || exit 0
+          git push
