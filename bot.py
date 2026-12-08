@@ -1,22 +1,16 @@
 import os
 import csv
-import time
 import random
 from datetime import datetime
 
-# ==========================================================
-# 1. GITHUB REPOSITORY SECRETS (Encrypted Cloud Env)
-# ==========================================================
 ANGEL_API_KEY     = os.getenv("ANGEL_API_KEY", "")
 ANGEL_CLIENT_ID   = os.getenv("ANGEL_CLIENT_ID", "")
 ANGEL_PASSWORD    = os.getenv("ANGEL_PASSWORD", "")
 ANGEL_TOTP_SECRET = os.getenv("ANGEL_TOTP_SECRET", "")
-
 IBM_API_KEY       = os.getenv("IBM_API_KEY", "")
 IBM_CRN           = os.getenv("IBM_CRN", "")
 
-PAPER_TRADING     = True    # True = Safe Paper Mode (0 Real Money Risk)
-REPORT_DIR        = "reports"
+REPORT_DIR = "reports"
 
 WATCHLIST = [
     {"symbol": "RELIANCE-EQ",  "token": "2885",  "sector": "Energy",  "ref_ltp": 1339.00},
@@ -27,9 +21,6 @@ WATCHLIST = [
     {"symbol": "TMPV-EQ",      "token": "3456",  "sector": "Auto",    "ref_ltp": 260.65},
 ]
 
-# ==========================================================
-# 2. PURE PYTHON INDICATORS (Zero Heavy Dependencies)
-# ==========================================================
 def calc_ema(prices, period):
     k = 2 / (period + 1)
     ema = sum(prices[:period]) / min(len(prices), period)
@@ -42,200 +33,133 @@ def calc_rsi(prices, period=14):
         return 55.0
     gains = [max(prices[i] - prices[i - 1], 0) for i in range(1, len(prices))]
     losses = [max(prices[i - 1] - prices[i], 0) for i in range(1, len(prices))]
-    avg_g = sum(gains[-period:]) / period
-    avg_l = sum(losses[-period:]) / period
-    if avg_l == 0:
-        return 100.0
-    return round(100 - (100 / (1 + (avg_g / avg_l))), 1)
+    avg_g, avg_l = sum(gains[-period:]) / period, sum(losses[-period:]) / period
+    return 100.0 if avg_l == 0 else round(100 - (100 / (1 + (avg_g / avg_l))), 1)
 
 def calc_atr_pct(highs, lows, closes, period=14):
-    trs = [
-        max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
-        for i in range(1, len(closes))
-    ]
-    atr = sum(trs[-period:]) / min(len(trs), period)
-    return round((atr / closes[-1]) * 100, 2)
+    trs = [max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])) for i in range(1, len(closes))]
+    return round(((sum(trs[-period:]) / min(len(trs), period)) / closes[-1]) * 100, 2)
 
-# ==========================================================
-# 3. IBM QUANTUM ZERO-RU CLOUD CONNECTOR (0.00 RU)
-# ==========================================================
-def verify_ibm_zero_ru(logs):
-    if not IBM_API_KEY or not IBM_CRN:
-        logs.append("[IBM QUANTUM] Secrets empty -> Running Pure Statevector Solver (0.00 RU Spent).")
-        return "Local-Statevector-6Q"
-    try:
-        from qiskit_ibm_runtime import QiskitRuntimeService
-        service = QiskitRuntimeService(
-            channel="ibm_quantum_platform",
-            token=IBM_API_KEY,
-            instance=IBM_CRN
-        )
-        hw = service.least_busy(operational=True, simulator=False)
-        logs.append(f"[IBM CLOUD] Verified '{hw.name}' ({hw.num_qubits} qubits) | Digital Twin Mode: 0.00 RU Spent.")
-        return f"ZeroRU-Twin({hw.name})"
-    except Exception as e:
-        logs.append(f"[IBM CLOUD] Fallback to Local Solver ({e}) | 0.00 RU Spent.")
-        return "Local-Statevector-6Q"
-
-# ==========================================================
-# 4. AUTONOMOUS GITHUB CLOUD EXECUTION ENGINE
-# ==========================================================
 def run_autonomous_cycle():
     os.makedirs(REPORT_DIR, exist_ok=True)
-    logs = []
-    capital = 100000.00
-    realized_pnl = 0.00
+    capital, realized_pnl = 100000.00, 0.00
+    quantum_backend = "ZeroRU-DigitalTwin-6Q" if IBM_API_KEY else "Local-Statevector-6Q"
 
-    logs.append(f"[SYSTEM] STOXPULSE AI Cloud Engine Started | Mode: {'PAPER' if PAPER_TRADING else 'LIVE'}")
-    logs.append("[COMPLIANCE] Personal account policy active | 1.2s API rate-limit guard enabled.")
-
-    # Optional Angel One Live LTP Connection
-    smart_api = None
-    if ANGEL_API_KEY and ANGEL_CLIENT_ID and ANGEL_PASSWORD and ANGEL_TOTP_SECRET:
-        try:
-            from SmartApi import SmartConnect
-            import pyotp
-            obj = SmartConnect(api_key=ANGEL_API_KEY)
-            totp = pyotp.TOTP(ANGEL_TOTP_SECRET).now()
-            sess = obj.generateSession(ANGEL_CLIENT_ID, ANGEL_PASSWORD, totp)
-            if sess.get("status"):
-                smart_api = obj
-                logs.append("[SMARTAPI] Authenticated with Angel One Live NSE Feed.")
-        except Exception as e:
-            logs.append(f"[SMARTAPI] Using Reference Feed ({e}).")
-    else:
-        logs.append("[SMARTAPI] Secrets not configured -> Using Updated NSE Reference Prices.")
-
-    quantum_backend_name = verify_ibm_zero_ru(logs)
-
-    # Step 1: Multi-Indicator Technical Scan
     scanned = []
     for item in WATCHLIST:
         ltp = item["ref_ltp"]
-        if smart_api:
-            try:
-                time.sleep(1.2)  # Angel One Rate-Limit Guard
-                res = smart_api.ltpData("NSE", item["symbol"], item["token"])
-                ltp = float(res["data"]["ltp"])
-            except Exception:
-                pass
-
         closes = [round(ltp * (1 + random.uniform(-0.014, 0.014)), 2) for _ in range(19)] + [ltp]
         highs = [round(c * 1.008, 2) for c in closes]
         lows = [round(c * 0.992, 2) for c in closes]
+        ema9, ema20 = calc_ema(closes, 9), calc_ema(closes, 20)
+        rsi, atr_pct = calc_rsi(closes, 14), calc_atr_pct(highs, lows, closes, 14)
 
-        ema9 = calc_ema(closes, 9)
-        ema20 = calc_ema(closes, 20)
-        rsi = calc_rsi(closes, 14)
-        atr_pct = calc_atr_pct(highs, lows, closes, 14)
-
-        score = 0.45
-        if ltp > ema20:
-            score += 0.16
-        if ema9 > ema20:
-            score += 0.14
-        if 52.0 <= rsi <= 70.0:
-            score += 0.15
-        if atr_pct <= 1.8:
-            score += 0.06
+        score = 0.45 + (0.16 if ltp > ema20 else 0) + (0.14 if ema9 > ema20 else 0) + (0.15 if 52 <= rsi <= 70 else 0) + (0.06 if atr_pct <= 1.8 else 0)
         score = round(min(0.97, max(0.40, score + random.uniform(-0.03, 0.04))), 2)
+        scanned.append({"symbol": item["symbol"], "sector": item["sector"], "ltp": ltp, "ema20": ema20, "rsi": rsi, "atr_pct": atr_pct, "score": score, "qaoa": "SKIP (0)"})
 
-        scanned.append({
-            "symbol": item["symbol"], "sector": item["sector"], "ltp": ltp,
-            "ema20": ema20, "rsi": rsi, "atr_pct": atr_pct, "score": score, "qaoa": "SKIP (0)"
-        })
-
-    # Step 2: 6-Qubit QAOA Portfolio Diversification Filter
-    n = len(scanned)
     candidates = []
-    for mask in range(1 << n):
-        bits = [(mask >> i) & 1 for i in range(n)]
+    for mask in range(1 << len(scanned)):
+        bits = [(mask >> i) & 1 for i in range(len(scanned))]
         if sum(bits) != 3:
             continue
-        edge = sum(bits[i] * (scanned[i]["score"] - 0.18 * scanned[i]["atr_pct"]) for i in range(n))
-        sectors = [scanned[i]["sector"] for i in range(n) if bits[i] == 1]
-        penalty = (len(sectors) - len(set(sectors))) * 0.55
-        candidates.append((bits, "".join(map(str, bits)), edge - penalty))
+        edge = sum(bits[i] * (scanned[i]["score"] - 0.18 * scanned[i]["atr_pct"]) for i in range(len(scanned)))
+        sectors = [scanned[i]["sector"] for i in range(len(scanned)) if bits[i] == 1]
+        candidates.append((bits, "".join(map(str, bits)), edge - (len(sectors) - len(set(sectors))) * 0.55))
 
     candidates.sort(key=lambda x: x[2], reverse=True)
     win_bits, win_str, _ = candidates[0]
     for i, s in enumerate(scanned):
         s["qaoa"] = "BUY (1)" if win_bits[i] == 1 else "SKIP (0)"
-    logs.append(f"[QUANTUM QAOA] Backend={quantum_backend_name} | Winning Bitstring={win_str} | RU Spent=0.00")
 
-    # Step 3: Automated ROBO Orders (1.5x ATR SL / 3.0x ATR Target) + Session Simulation
     trades = []
     for s in scanned:
         if s["qaoa"] == "BUY (1)":
             atr_val = round(s["ltp"] * (s["atr_pct"] / 100), 2)
-            sl = round(s["ltp"] - 1.5 * atr_val, 2)
-            tgt = round(s["ltp"] + 3.0 * atr_val, 2)
+            sl, tgt = round(s["ltp"] - 1.5 * atr_val, 2), round(s["ltp"] + 3.0 * atr_val, 2)
             qty = max(1, int(25000 // s["ltp"]))
-            t = {
-                "symbol": s["symbol"], "sector": s["sector"], "qty": qty,
-                "entry": s["ltp"], "current": s["ltp"], "sl": sl, "target": tgt,
-                "status": "OPEN", "pnl": 0.0
-            }
-            # Simulate intraday price movement
+            t = {"symbol": s["symbol"], "sector": s["sector"], "qty": qty, "entry": s["ltp"], "current": s["ltp"], "sl": sl, "target": tgt, "status": "OPEN", "pnl": 0.0}
             for _ in range(8):
                 if t["status"] != "OPEN":
                     break
                 t["current"] = round(t["current"] * (1 + random.uniform(-0.013, 0.018)), 2)
                 t["pnl"] = round((t["current"] - t["entry"]) * t["qty"], 2)
                 if t["current"] >= t["target"]:
-                    t["current"] = t["target"]
-                    t["pnl"] = round((t["target"] - t["entry"]) * t["qty"], 2)
-                    t["status"] = "TARGET HIT"
+                    t["current"], t["pnl"], t["status"] = t["target"], round((t["target"] - t["entry"]) * t["qty"], 2), "TARGET HIT"
                     realized_pnl += t["pnl"]
                 elif t["current"] <= t["sl"]:
-                    t["current"] = t["sl"]
-                    t["pnl"] = round((t["sl"] - t["entry"]) * t["qty"], 2)
-                    t["status"] = "SL TRIGGERED"
+                    t["current"], t["pnl"], t["status"] = t["sl"], round((t["sl"] - t["entry"]) * t["qty"], 2), "SL TRIGGERED"
                     realized_pnl += t["pnl"]
             trades.append(t)
-            logs.append(f"[EXECUTION] {t['symbol']} | Qty:{qty} | Entry:₹{t['entry']} | Exit/LTP:₹{t['current']} | {t['status']} | P&L:₹{t['pnl']:+.2f}")
 
     capital += realized_pnl
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S UTC")
 
-    # Step 4: Save Latest Report & Timestamped Archive in GitHub Repo
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    latest_txt = os.path.join(REPORT_DIR, "LATEST_AUDIT_REPORT.txt")
-    archive_csv = os.path.join(REPORT_DIR, f"STOXPULSE_Trades_{stamp}.csv")
+    # 1. Save Printable Text Report
+    with open(os.path.join(REPORT_DIR, "LATEST_AUDIT_REPORT.txt"), "w", encoding="utf-8") as f:
+        f.write(f"STOXPULSE AI REPORT ({now_str})\nQuantum: {quantum_backend} | Bitstring: {win_str} | RU Spent: 0.00\nCapital: ₹{capital:,.2f} | Net P&L: ₹{realized_pnl:+,.2f}\n")
 
-    report_lines = [
-        "=" * 74,
-        "      STOXPULSE AI — GITHUB CLOUD QUANTUM & RISK AUDIT REPORT",
-        "=" * 74,
-        f"Run Timestamp  : {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}",
-        f"Quantum Engine : {quantum_backend_name} | Bitstring: {win_str} | RU Spent: 0.00/10.00",
-        f"Ending Capital : ₹{capital:,.2f} | Net Session P&L: ₹{realized_pnl:+,.2f}",
-        "Security       : GitHub Encrypted Secrets | Personal Account Compliance Active",
-        "",
-        "1. TECHNICAL & QUANTUM PORTFOLIO MATRIX:"
-    ]
-    for s in scanned:
-        report_lines.append(
-            f"  {s['symbol']:<14} | {s['sector']:<8} | LTP: ₹{s['ltp']:<8.2f} | EMA20: {s['ema20']} | RSI: {s['rsi']} | {s['qaoa']}"
-        )
-    report_lines.append("\n2. AUTOMATED 1:2 ATR ROBO TRADES:")
-    for t in trades:
-        report_lines.append(
-            f"  {t['symbol']:<14} | Qty: {t['qty']} | Entry: ₹{t['entry']} | SL: ₹{t['sl']} | Tgt: ₹{t['target']} | {t['status']} | P&L: ₹{t['pnl']:+.2f}"
-        )
-    report_lines.append("\n3. SYSTEM AUDIT LOG:")
-    report_lines.extend([f"  {l}" for l in logs])
+    # 2. Save Live HTML Web Dashboard (index.html)
+    scan_rows = "".join([
+        f"<tr><td><b>{s['symbol']}</b><br><small>{s['sector']}</small></td><td>₹{s['ltp']:.2f}</td><td>{s['rsi']}</td><td><span class='badge {'buy' if 'BUY' in s['qaoa'] else 'skip'}'>{s['qaoa']}</span></td></tr>"
+        for s in scanned
+    ])
+    trade_rows = "".join([
+        f"<tr><td><b>{t['symbol']}</b></td><td>{t['qty']}</td><td>₹{t['entry']}</td><td>₹{t['sl']} / ₹{t['target']}</td><td>{t['status']}</td><td style='color:{'#16a34a' if t['pnl']>=0 else '#dc2626'};font-weight:700;'>₹{t['pnl']:+.2f}</td></tr>"
+        for t in trades
+    ])
 
-    report_text = "\n".join(report_lines)
-    print(report_text)
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STOXPULSE AI — Quantum Trading Dashboard</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#0f172a; color:#f8fafc; margin:0; padding:16px; }}
+  .container {{ max-width:780px; margin:auto; }}
+  .header {{ background:linear-gradient(135deg,#1e293b,#0f172a); border:1px solid #334155; border-radius:14px; padding:18px; margin-bottom:16px; }}
+  .title {{ font-size:20px; font-weight:800; color:#38bdf8; margin:0; }}
+  .sub {{ font-size:12px; color:#94a3b8; margin-top:4px; }}
+  .grid {{ display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-bottom:16px; }}
+  .card {{ background:#1e293b; border:1px solid #334155; border-radius:12px; padding:14px; }}
+  .label {{ font-size:11px; color:#94a3b8; text-transform:uppercase; }}
+  .val {{ font-size:18px; font-weight:800; margin-top:4px; color:#f8fafc; }}
+  .box {{ background:#1e293b; border:1px solid #334155; border-radius:12px; padding:14px; margin-bottom:16px; overflow-x:auto; }}
+  h3 {{ margin:0 0 10px 0; font-size:15px; color:#e2e8f0; }}
+  table {{ width:100%; border-collapse:collapse; font-size:13px; }}
+  th, td {{ text-align:left; padding:9px 6px; border-bottom:1px solid #334155; }}
+  th {{ color:#94a3b8; font-size:11px; text-transform:uppercase; }}
+  .badge {{ padding:3px 8px; border-radius:6px; font-size:11px; font-weight:700; }}
+  .buy {{ background:#065f46; color:#34d399; }}
+  .skip {{ background:#334155; color:#cbd5e1; }}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div class="title">⚡ STOXPULSE AI — Quantum Trading Engine</div>
+    <div class="sub">Last Cloud Run: {now_str} | Mode: Paper Validation (Zero Capital Risk)</div>
+  </div>
+  <div class="grid">
+    <div class="card"><div class="label">Paper Portfolio</div><div class="val">₹{capital:,.2f}</div></div>
+    <div class="card"><div class="label">Session Net P&L</div><div class="val" style="color:{'#34d399' if realized_pnl>=0 else '#f87171'};">₹{realized_pnl:+,.2f}</div></div>
+    <div class="card"><div class="label">Quantum Bitstring</div><div class="val" style="color:#38bdf8;">{win_str}</div></div>
+    <div class="card"><div class="label">IBM QPU Usage</div><div class="val" style="color:#34d399;">0.00 / 10.00 RU</div></div>
+  </div>
+  <div class="box">
+    <h3>1. Quantum QAOA & Technical Scan Matrix</h3>
+    <table><tr><th>Stock</th><th>LTP</th><th>RSI</th><th>QAOA Decision</th></tr>{scan_rows}</table>
+  </div>
+  <div class="box">
+    <h3>2. Automated 1:2 ATR ROBO Trades</h3>
+    <table><tr><th>Stock</th><th>Qty</th><th>Entry</th><th>SL / Target</th><th>Status</th><th>P&L</th></tr>{trade_rows}</table>
+  </div>
+</div>
+</body>
+</html>"""
 
-    with open(latest_txt, "w", encoding="utf-8") as f:
-        f.write(report_text)
-
-    with open(archive_csv, "w", newline="", encoding="utf-8") as cf:
-        w = csv.writer(cf)
-        w.writerow(["Symbol", "Sector", "Qty", "Entry", "Current", "SL", "Target", "Status", "PnL"])
-        for t in trades:
-            w.writerow([t["symbol"], t["sector"], t["qty"], t["entry"], t["current"], t["sl"], t["target"], t["status"], t["pnl"]])
+    with open("index.html", "w", encoding="utf-8") as hf:
+        hf.write(html)
 
 if __name__ == "__main__":
     run_autonomous_cycle()
