@@ -1,6 +1,6 @@
 # STOXPULSE AI — Hybrid Quantum-Classical Automated Trading Engine
 
-A pure Python algorithmic trading engine integrating **NSE Technical Analysis (RSI, EMA, MACD, ATR)**, **IBM Quantum QAOA Portfolio Risk Optimization**, and **Angel One SmartAPI Execution**.
+Python algorithmic trading engine integrating **NSE Technical Analysis (RSI, EMA, MACD, ATR)**, **IBM Quantum QAOA Portfolio Risk Optimization**, and **Angel One SmartAPI Execution**.
 
 ## Regulatory Restrictions & Usage Policy
 1. **Personal Account Execution Only (SEBI Compliance):** Designed strictly for self-directed execution on the user's own Angel One Demat account. Do not use this software to manage third-party client funds or distribute guaranteed return signals without valid SEBI registration.
